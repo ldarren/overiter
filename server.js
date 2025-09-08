@@ -16,7 +16,7 @@ app.use(express.json());
 app.use(express.static('public'));
 
 // Serve the main app for all page routes
-const pageRoutes = ['/', '/rank', '/ranking', '/history', '/individual', '/analysis'];
+const pageRoutes = ['/', '/rank', '/ranking', '/history', '/individual', '/analysis', '/months', '/calendar'];
 pageRoutes.forEach(route => {
     app.get(route, (req, res) => {
         res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -80,6 +80,70 @@ app.get('/api/dividend-ranking/:market', async (req, res) => {
         console.error('Dividend ranking error:', error);
         res.status(500).json({ 
             error: 'Failed to get dividend ranking', 
+            message: error.message 
+        });
+    }
+});
+
+// Get dividend months data for specific stocks
+app.post('/api/dividend-months', async (req, res) => {
+    try {
+        const { symbols, market } = req.body;
+        
+        if (!symbols || !Array.isArray(symbols) || symbols.length === 0) {
+            return res.status(400).json({ error: 'No symbols provided' });
+        }
+        
+        console.log(`Fetching dividend months for ${symbols.length} stocks from ${market}...`);
+        
+        const dividendMonths = {};
+        
+        // Process stocks in batches to avoid overwhelming the API
+        const batchSize = 5;
+        for (let i = 0; i < symbols.length; i += batchSize) {
+            const batch = symbols.slice(i, i + batchSize);
+            const batchPromises = batch.map(async (symbol) => {
+                try {
+                    const dividendData = await analyzer.getDividendData(symbol, 2); // Get 2 years of data
+                    if (dividendData && dividendData.events && dividendData.events.dividends) {
+                        const dividends = Object.values(dividendData.events.dividends);
+                        // Get the most recent year's dividends
+                        const recentDividends = dividends
+                            .filter(div => div.date && new Date(div.date).getTime() > Date.now() - 365 * 24 * 60 * 60 * 1000)
+                            .map(div => ({
+                                date: div.date,
+                                amount: div.amount,
+                                month: new Date(div.date).getMonth() + 1 // 1-12
+                            }));
+                        
+                        if (recentDividends.length > 0) {
+                            dividendMonths[symbol] = recentDividends;
+                        }
+                    }
+                } catch (error) {
+                    console.error(`Error fetching dividend data for ${symbol}:`, error);
+                    // Continue with other stocks even if one fails
+                }
+            });
+            
+            await Promise.all(batchPromises);
+            
+            // Small delay between batches to be respectful to the API
+            if (i + batchSize < symbols.length) {
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+        }
+        
+        res.json({
+            market,
+            dividendMonths,
+            processedCount: Object.keys(dividendMonths).length,
+            totalRequested: symbols.length
+        });
+    } catch (error) {
+        console.error('Dividend months error:', error);
+        res.status(500).json({ 
+            error: 'Failed to get dividend months data', 
             message: error.message 
         });
     }

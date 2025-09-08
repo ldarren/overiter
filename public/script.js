@@ -6,6 +6,9 @@ let validationTimeout = null;
 let currentPage = 'dividend-history';
 let rankingData = [];
 let currentSort = { field: 'yield', direction: 'desc' };
+let monthsData = {};
+let selectedMonthsStocks = new Set();
+let monthsMarketData = {};
 
 // Sidebar toggle function
 function toggleSidebar() {
@@ -595,6 +598,8 @@ function initializeNavigation() {
 				navigateToRanking();
 			} else if (targetPage === 'dividend-history') {
 				navigateToHistory();
+			} else if (targetPage === 'dividend-months') {
+				navigateToMonths();
 			}
 		});
 	});
@@ -869,7 +874,9 @@ function parseRoute() {
 		'/ranking': 'dividend-ranking',
 		'/history': 'dividend-history',
 		'/individual': 'dividend-history',
-		'/analysis': 'dividend-history'
+		'/analysis': 'dividend-history',
+		'/months': 'dividend-months',
+		'/calendar': 'dividend-months'
 	};
 	
 	// Determine page from path
@@ -889,7 +896,8 @@ function updateURL(page, params = {}) {
 	// Map page names to URL paths
 	const pagePaths = {
 		'dividend-ranking': '/',
-		'dividend-history': '/history'
+		'dividend-history': '/history',
+		'dividend-months': '/months'
 	};
 	
 	const path = pagePaths[page] || '/';
@@ -991,6 +999,11 @@ function handleRoute(route) {
 		setTimeout(() => {
 			loadMarkets();
 		}, 100);
+	} else if (page === 'dividend-months') {
+		// Load markets for dividend months page
+		setTimeout(() => {
+			loadMonthsMarkets();
+		}, 100);
 	}
 }
 
@@ -1064,6 +1077,289 @@ function navigateToHistory(symbol = null, years = null) {
 		page: 'dividend-history',
 		params: params
 	});
+}
+
+function navigateToMonths() {
+	updateURL('dividend-months');
+	handleRoute({
+		page: 'dividend-months',
+		params: {}
+	});
+}
+
+// Dividend Months Page Functions
+async function loadMonthsMarkets() {
+	try {
+		const marketSelect = document.getElementById('monthsMarketSelect');
+		if (!marketSelect) return;
+
+		// Available markets
+		const markets = [
+			{ code: 'SGX', name: 'Singapore Exchange' },
+			{ code: 'NASDAQ', name: 'NASDAQ' },
+			{ code: 'NYSE', name: 'New York Stock Exchange' },
+			{ code: 'LSE', name: 'London Stock Exchange' },
+			{ code: 'TSE', name: 'Tokyo Stock Exchange' },
+			{ code: 'HKEX', name: 'Hong Kong Exchange' }
+		];
+
+		marketSelect.innerHTML = '<option value="">Select a market</option>';
+		
+		markets.forEach(market => {
+			const option = document.createElement('option');
+			option.value = market.code;
+			option.textContent = `${market.code} - ${market.name}`;
+			marketSelect.appendChild(option);
+		});
+
+		// Add change event listener
+		marketSelect.addEventListener('change', loadMonthsStocks);
+	} catch (error) {
+		console.error('Error loading markets:', error);
+	}
+}
+
+async function loadMonthsStocks() {
+	const marketSelect = document.getElementById('monthsMarketSelect');
+	const stocksList = document.getElementById('monthsStocksList');
+	
+	if (!marketSelect || !stocksList) return;
+	
+	const selectedMarket = marketSelect.value;
+	if (!selectedMarket) {
+		stocksList.innerHTML = '<p class="placeholder">Select a market to view stocks</p>';
+		// Clear calendar and data when no market selected
+		selectedMonthsStocks.clear();
+		monthsData = {};
+		monthsMarketData = {};
+		generateCalendar();
+		return;
+	}
+
+	try {
+		stocksList.innerHTML = '<p class="placeholder">Loading stocks...</p>';
+		
+		// Clear previous market data when changing markets
+		selectedMonthsStocks.clear();
+		monthsData = {};
+		monthsMarketData = {};
+		generateCalendar(); // Clear calendar immediately
+		
+		// Fetch cached rankings to get stock list
+		const response = await fetch(`/api/dividend-ranking/${selectedMarket}`);
+		const data = await response.json();
+		
+		if (data.stocks && data.stocks.length > 0) {
+			stocksList.innerHTML = '';
+			// monthsMarketData will be populated in the forEach loop below
+			
+			data.stocks.forEach(stock => {
+				// Store stock data for yield calculation
+				monthsMarketData[stock.symbol] = {
+					name: stock.name || stock.symbol,
+					dividendYield: stock.dividendYield || 0,
+					price: stock.price || 0
+				};
+				
+				const stockItem = document.createElement('div');
+				stockItem.className = 'stock-item';
+				stockItem.id = `stock-item-${stock.symbol}`;
+				stockItem.innerHTML = `
+					<label class="stock-checkbox">
+						<input type="checkbox" value="${stock.symbol}" onchange="toggleStockSelection('${stock.symbol}')">
+						<span class="stock-info">
+							<span class="stock-symbol">${stock.symbol}</span>
+							<span class="stock-name">${stock.name || stock.symbol}</span>
+							<span class="stock-yield">${stock.dividendYield ? stock.dividendYield.toFixed(2) + '%' : 'N/A'}</span>
+						</span>
+					</label>
+				`;
+				stocksList.appendChild(stockItem);
+			});
+		} else {
+			stocksList.innerHTML = '<p class="placeholder">No stocks available for this market</p>';
+		}
+	} catch (error) {
+		console.error('Error loading stocks:', error);
+		stocksList.innerHTML = '<p class="placeholder error">Error loading stocks</p>';
+	}
+}
+
+function toggleStockSelection(symbol) {
+	if (selectedMonthsStocks.has(symbol)) {
+		selectedMonthsStocks.delete(symbol);
+	} else {
+		selectedMonthsStocks.add(symbol);
+	}
+	
+	updateDividendCalendar();
+}
+
+function selectAllStocks() {
+	const checkboxes = document.querySelectorAll('#monthsStocksList input[type="checkbox"]');
+	checkboxes.forEach(checkbox => {
+		checkbox.checked = true;
+		selectedMonthsStocks.add(checkbox.value);
+	});
+	updateDividendCalendar();
+}
+
+function clearAllStocks() {
+	const checkboxes = document.querySelectorAll('#monthsStocksList input[type="checkbox"]');
+	checkboxes.forEach(checkbox => {
+		checkbox.checked = false;
+	});
+	selectedMonthsStocks.clear();
+	generateCalendar();
+}
+
+async function updateDividendCalendar() {
+	if (selectedMonthsStocks.size === 0) {
+		generateCalendar();
+		return;
+	}
+
+	const marketSelect = document.getElementById('monthsMarketSelect');
+	const market = marketSelect.value;
+	
+	if (!market) return;
+
+	try {
+		document.getElementById('monthsLoading').style.display = 'block';
+		
+		const response = await fetch('/api/dividend-months', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify({
+				symbols: Array.from(selectedMonthsStocks),
+				market: market
+			})
+		});
+
+		const data = await response.json();
+		monthsData = data.dividendMonths;
+		
+		generateCalendar();
+		
+	} catch (error) {
+		console.error('Error fetching dividend data:', error);
+		document.getElementById('monthsError').style.display = 'block';
+		document.getElementById('monthsError').textContent = 'Error loading dividend data';
+	} finally {
+		document.getElementById('monthsLoading').style.display = 'none';
+	}
+}
+
+function generateCalendar() {
+	const calendarContainer = document.getElementById('dividendCalendar');
+	if (!calendarContainer) return;
+
+	const months = [
+		'January', 'February', 'March', 'April', 'May', 'June',
+		'July', 'August', 'September', 'October', 'November', 'December'
+	];
+
+	const daysInMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // February with 29 days
+
+	calendarContainer.innerHTML = '';
+
+	months.forEach((month, monthIndex) => {
+		const monthContainer = document.createElement('div');
+		monthContainer.className = 'month-container';
+		
+		const monthHeader = document.createElement('div');
+		monthHeader.className = 'month-header';
+		monthHeader.textContent = month;
+		monthContainer.appendChild(monthHeader);
+
+		const daysGrid = document.createElement('div');
+		daysGrid.className = 'days-grid';
+
+		for (let day = 1; day <= daysInMonth[monthIndex]; day++) {
+			const dayElement = document.createElement('div');
+			dayElement.className = 'day-cell';
+			dayElement.textContent = day;
+
+			// Check if any selected stocks have dividends in this month/day
+			const dividendsOnThisDay = [];
+			Object.entries(monthsData).forEach(([symbol, dividends]) => {
+				dividends.forEach(dividend => {
+					const dividendDate = new Date(dividend.date);
+					if (dividendDate.getMonth() === monthIndex && dividendDate.getDate() === day) {
+						dividendsOnThisDay.push({ symbol, ...dividend });
+					}
+				});
+			});
+
+			if (dividendsOnThisDay.length > 0) {
+				dayElement.classList.add('has-dividend');
+				
+				// Create tooltip with dividend yield information
+				const tooltipLines = dividendsOnThisDay.map(d => {
+					const stockData = monthsMarketData[d.symbol];
+					const yieldInfo = stockData && stockData.dividendYield 
+						? `${stockData.dividendYield.toFixed(2)}%` 
+						: 'N/A';
+					return `${d.symbol}: ${yieldInfo} yield`;
+				});
+				dayElement.title = tooltipLines.join('\n');
+				
+				// Add click handler to scroll to stock in list
+				dayElement.addEventListener('click', () => {
+					if (dividendsOnThisDay.length === 1) {
+						// Single stock - scroll to it
+						scrollToStock(dividendsOnThisDay[0].symbol);
+					} else {
+						// Multiple stocks - show them in console or could create a popup
+						console.log('Multiple stocks with dividends on this day:', dividendsOnThisDay.map(d => d.symbol));
+						// For now, scroll to the first one
+						scrollToStock(dividendsOnThisDay[0].symbol);
+					}
+				});
+				
+				// Add cursor pointer style
+				dayElement.style.cursor = 'pointer';
+			}
+
+			daysGrid.appendChild(dayElement);
+		}
+
+		monthContainer.appendChild(daysGrid);
+		calendarContainer.appendChild(monthContainer);
+	});
+}
+
+function scrollToStock(symbol) {
+	const stockElement = document.getElementById(`stock-item-${symbol}`);
+	if (stockElement) {
+		// Scroll the stock list container to show the stock
+		const stocksList = document.getElementById('monthsStocksList');
+		if (stocksList) {
+			const elementTop = stockElement.offsetTop;
+			const containerTop = stocksList.scrollTop;
+			const containerHeight = stocksList.clientHeight;
+			const elementHeight = stockElement.clientHeight;
+			
+			// Check if element is not fully visible
+			if (elementTop < containerTop || elementTop + elementHeight > containerTop + containerHeight) {
+				// Scroll to center the element
+				stocksList.scrollTop = elementTop - (containerHeight / 2) + (elementHeight / 2);
+			}
+			
+			// Highlight the stock temporarily
+			stockElement.style.backgroundColor = '#e3f2fd';
+			stockElement.style.transition = 'background-color 0.3s ease';
+			
+			setTimeout(() => {
+				stockElement.style.backgroundColor = '';
+				setTimeout(() => {
+					stockElement.style.transition = '';
+				}, 300);
+			}, 1500);
+		}
+	}
 }
 
 // Run initialization
