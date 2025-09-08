@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Overiter - SGX Dividend vs Share Price Analyzer</title>
+	<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<!-- Header -->
+	<header class="app-header">
+		<div class="header-content">
+			<button class="menu-toggle" onclick="toggleSidebar()">☰</button>
+			<div class="header-text">
+				<h1 class="app-name">Overiter</h1>
+				<span class="app-subtitle">SGX Dividend vs Share Price Analyzer</span>
+			</div>
+		</div>
+	</header>
+
+	<!-- Sidebar -->
+	<nav class="sidebar" id="sidebar">
+		<div class="sidebar-content">
+			<ul class="nav-menu">
+				<li class="nav-item active" data-page="dividend-history">
+					<a href="#" class="nav-link">📊 Dividend History</a>
+				</li>
+				<li class="nav-item" data-page="dividend-ranking">
+					<a href="#" class="nav-link">🏆 Dividend Ranking</a>
+				</li>
+			</ul>
+		</div>
+	</nav>
+
+	<!-- Main Content -->
+	<main class="main-content">
+		<!-- Dividend History Page -->
+		<div id="dividend-history-page" class="page active">
+			<div class="controls">
+				<div class="control-group">
+					<label for="stockSearch">Search Stock:</label>
+					<div class="search-container">
+						<input type="text" id="stockSearch" placeholder="Search by symbol (e.g. D05, AAPL) or company name..." autocomplete="off">
+						<div class="suggestions-dropdown" id="suggestionsDropdown"></div>
+					</div>
+				</div>
+				<div class="control-group">
+					<label for="yearsSelect">Analysis Period:</label>
+					<select id="yearsSelect">
+						<option value="3">3 Years</option>
+						<option value="5" selected>5 Years</option>
+						<option value="10">10 Years</option>
+					</select>
+				</div>
+				<div class="control-group">
+					<button id="analyzeBtn" onclick="analyzeStock()">Analyze</button>
+				</div>
+				<div class="stock-stats" id="stockStats" style="display: none;">
+					<div class="stat-item">
+						<div class="stat-value" id="analyzedStockName">-</div>
+						<div class="stat-label">Analyzed Stock</div>
+					</div>
+					<div class="stat-item">
+						<div class="stat-value" id="currentPrice">-</div>
+						<div class="stat-label">Current Price</div>
+					</div>
+					<div class="stat-item">
+						<div class="stat-value" id="avgDividendYield">-</div>
+						<div class="stat-label">Avg Dividend Yield</div>
+					</div>
+				</div>
+			</div>
+
+			<div id="loading" class="loading" style="display: none;">
+				<p>Analyzing stock data... This may take a moment.</p>
+			</div>
+
+			<div id="error" class="error" style="display: none;"></div>
+
+			<div class="analysis-section" style="display: none;" id="analysisSection">
+				<div class="chart-container" id="chartContainer">
+					<canvas id="dividendChart"></canvas>
+				</div>
+				
+				<div id="dividendTable" class="dividend-table">
+					<h4>Dividend History</h4>
+					<table>
+						<thead>
+							<tr>
+								<th>Year</th>
+								<th>Date</th>
+								<th>Amount</th>
+							</tr>
+						</thead>
+						<tbody id="dividendTableBody">
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+
+		<!-- Dividend Ranking Page -->
+		<div id="dividend-ranking-page" class="page">
+			<div class="ranking-controls">
+				<div class="control-group">
+					<label for="marketSelect">Select Market:</label>
+					<select id="marketSelect">
+						<option value="">Loading markets...</option>
+					</select>
+				</div>
+				<div class="control-group">
+					<button id="loadRankingBtn" onclick="loadDividendRanking()">Load Rankings</button>
+				</div>
+			</div>
+
+			<div id="rankingLoading" class="loading" style="display: none;">
+				<p>Loading dividend rankings... This may take a moment.</p>
+			</div>
+
+			<div id="rankingError" class="error" style="display: none;"></div>
+
+			<div class="ranking-section" style="display: none;" id="rankingSection">
+				<div class="ranking-header">
+					<h3 id="marketTitle">Top 50 Dividend Stocks</h3>
+					<div class="ranking-stats">
+						<div class="stat-item">
+							<div class="stat-value" id="avgMarketYield">-</div>
+							<div class="stat-label">Market Avg Yield</div>
+						</div>
+						<div class="stat-item">
+							<div class="stat-value" id="totalStocks">-</div>
+							<div class="stat-label">Total Stocks</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="ranking-table-container">
+					<table class="ranking-table" id="rankingTable">
+						<thead>
+							<tr>
+								<th class="rank-col">#</th>
+								<th class="stock-col">Stock</th>
+								<th class="dividend-col sortable" data-sort="thisYear">This Year Dividend</th>
+								<th class="dividend-col sortable" data-sort="lastYear">Last Year Dividend</th>
+								<th class="yield-col sortable active" data-sort="yield">Dividend Yield</th>
+							</tr>
+						</thead>
+						<tbody id="rankingTableBody">
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+	</main>
+
+	<!-- Toast Container -->
+	<div id="toastContainer" class="toast-container"></div>
+
+	<script src="script.js"></script>
+</body>
+</html>
