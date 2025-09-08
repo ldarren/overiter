@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: overiter
+    env: node
+    plan: free
+    buildCommand: npm install && npm run ranking:cache
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_TLS_REJECT_UNAUTHORIZED
+        value: "0"
